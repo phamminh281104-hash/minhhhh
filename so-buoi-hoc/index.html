@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sổ buổi học</title>
 <meta name="claude:search" content="Sổ ghi buổi học cho người dạy kèm: lịch theo tháng, ấn vào một ngày để đánh dấu buổi học theo tên học viên, mỗi ngày tối đa hai buổi. Trang xuất ảnh báo học phí cho từng học viên với các ngày học khoanh đỏ, phép tính học phí, ghi chú và thông tin chuyển khoản kèm mã QR. Còn gọi là sổ điểm danh, lịch dạy, phiếu thu học phí; a tutoring attendance calendar and tuition invoice image maker.">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sổ buổi học">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@500..700&family=Nunito:wght@400..800&display=swap">
@@ -60,7 +66,10 @@ h1{font-family:var(--font-display);font-weight:700;font-size:30px;line-height:1.
 .btn:disabled{opacity:.45;cursor:default}
 :is(.btn,.day,.chip,.nav-btn,.x,input,select,textarea):focus-visible{outline:3px solid color-mix(in srgb,var(--pen) 60%,transparent);outline-offset:2px}
 
-.banner{border:1.5px solid var(--wait);background:color-mix(in srgb,var(--wait) 12%,var(--sheet));border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600}
+.banner{border:1.5px solid var(--wait);background:color-mix(in srgb,var(--wait) 12%,var(--sheet));border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.banner[data-tone="info"]{border-color:var(--line);background:var(--sheet)}
+.banner p{margin:0;flex:1 1 260px}
+.banner-act{display:flex;flex-wrap:wrap;gap:8px}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chips-label{font-size:13px;font-weight:700;color:var(--ink-soft)}
@@ -170,7 +179,14 @@ dialog::backdrop{background:rgba(18,13,9,.5)}
     <button id="btnPay" type="button" class="btn">Thông tin chuyển khoản</button>
   </header>
 
-  <div id="banner" class="banner" hidden></div>
+  <div id="banner" class="banner" hidden>
+    <p id="bannerText"></p>
+    <div class="banner-act">
+      <button id="btnBackup" type="button" class="btn small" hidden>Sao lưu ra tệp</button>
+      <button id="btnRestore" type="button" class="btn quiet small">Khôi phục từ tệp</button>
+      <input id="restoreFile" type="file" accept=".json,application/json" hidden aria-label="Chọn tệp sao lưu">
+    </div>
+  </div>
 
   <div id="filter" class="chips" role="group" aria-label="Xem theo học viên" hidden></div>
 
@@ -284,6 +300,20 @@ dialog::backdrop{background:rgba(18,13,9,.5)}
   </form>
 </dialog>
 
+<dialog id="restoreDlg" aria-labelledby="restoreTitle">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="restoreTitle">Khôi phục từ tệp sao lưu</h2>
+      <button type="button" class="x" data-close aria-label="Đóng">×</button>
+    </div>
+    <p id="restoreInfo" class="lead"></p>
+    <div class="dlg-actions">
+      <button type="button" id="restoreGo" class="btn primary">Dùng dữ liệu trong tệp</button>
+      <button type="button" class="btn quiet" data-close>Hủy</button>
+    </div>
+  </div>
+</dialog>
+
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script async src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -341,6 +371,7 @@ function slug(s) {
 const PALETTE = ['#2f6fb5', '#1f8a6b', '#b3701c', '#7b55b8', '#b8457c', '#2e8798', '#8a7d1f', '#c2583a', '#4d6bd0', '#5a8f2e'];
 const LS_KEY = 'so-buoi-hoc:v1';
 const LS_SHOWNAME = 'so-buoi-hoc:in-ten';
+const LS_BACKUP = 'so-buoi-hoc:sao-luu';
 
 function defaultConfig() {
   return { v: 1, payLabel: '', payNumber: '', payName: '', qrText: '', qrImage: '', defaultPrice: 200000, students: [] };
@@ -386,7 +417,7 @@ const state = {
   mode: 'connecting',          // connecting | remote | local
   outside: false,              // trang đang chạy ngoài Claude
   cfgReady: false, slow: false, dead: false, readonly: false,
-  pending: 0, studentsDirty: false
+  pending: 0, studentsDirty: false, localBroken: false, persistAsked: false
 };
 const ui = { day: null, priceTouched: false };
 let db = null, downloads = null;
@@ -436,7 +467,13 @@ function rangeLabel() {
 function saveLocal() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({ sessions: Array.from(state.sessions.values()), config: state.config }));
-  } catch (e) { /* trình duyệt chặn lưu: vẫn dùng được trong lần mở này */ }
+    state.localBroken = false;
+  } catch (e) { state.localBroken = true; }
+  // Xin trình duyệt giữ dữ liệu lâu dài, không tự dọn khi máy đầy
+  if (!state.persistAsked) {
+    state.persistAsked = true;
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* không hỗ trợ */ }
+  }
 }
 function loadLocal() {
   try {
@@ -536,7 +573,8 @@ function updateStatus() {
   let text, st;
   const yearsLoading = state.mode === 'remote' && Array.from(yearSubs.values()).some(r => !r.loaded);
   const yearsSlow = state.mode === 'remote' && Array.from(yearSubs.values()).some(r => r.slow);
-  if (state.mode === 'local') { text = 'Chỉ lưu trên trình duyệt này'; st = 'busy'; }
+  if (state.mode === 'local' && state.localBroken) { text = 'Trình duyệt đang chặn lưu dữ liệu. Tắt chế độ ẩn danh rồi mở lại trang.'; st = 'bad'; }
+  else if (state.mode === 'local') { text = state.outside ? 'Đã lưu trên máy này' : 'Chỉ lưu trên trình duyệt này'; st = state.outside ? 'ok' : 'busy'; }
   else if (state.dead) { text = 'Mất kết nối dữ liệu. Mở lại trang để tiếp tục.'; st = 'bad'; }
   else if (state.slow || yearsSlow) { text = 'Chưa kết nối được dữ liệu, trang vẫn đang thử lại. Những gì đang hiện có thể chưa mới nhất.'; st = 'bad'; }
   else if (state.mode === 'connecting' || yearsLoading || !state.cfgReady) { text = 'Đang tải dữ liệu…'; st = 'busy'; }
@@ -554,7 +592,7 @@ function render() {
     raf = 0;
     ensureYears();
     if (state.filter && !students().some(s => keyName(s.name) === state.filter)) state.filter = null;
-    renderFilter(); renderMonths(); renderStudents(); updateStatus();
+    renderFilter(); renderMonths(); renderStudents(); renderBanner(); updateStatus();
     if ($('exDlg').open) queueExport(0);
   });
 }
@@ -1014,6 +1052,7 @@ function syncExportButtons() {
   const canSave = !!downloads || state.outside;
   $('exSave').hidden = !canSave;
   $('exSave').disabled = !ex.blob;
+  $('exSave').textContent = state.outside && window.matchMedia('(pointer: coarse)').matches && navigator.canShare ? 'Lưu hoặc gửi ảnh' : 'Tải ảnh về';
   $('exHint').textContent = !ex.blob ? '' : canSave ? 'Trên điện thoại cũng có thể nhấn giữ vào ảnh để lưu.' : 'Nhấn giữ vào ảnh (máy tính: bấm chuột phải) để lưu.';
 }
 async function refreshExport() {
@@ -1079,8 +1118,8 @@ async function saveImage() {
       else msg.textContent = 'Không tải được ảnh ở đây. Hãy nhấn giữ vào ảnh để lưu.';
     }
   } else if (state.outside) {
-    const a = el('a', { href: ex.url, download: ex.filename });
-    document.body.append(a); a.click(); a.remove();
+    const shared = await shareFile(ex.blob, ex.filename, 'image/png');
+    if (!shared) anchorDownload(ex.blob, ex.filename);
   }
 }
 
@@ -1162,6 +1201,85 @@ function submitPay(e) {
   toast('Đã lưu thông tin chuyển khoản.');
 }
 
+/* ---------- Sao lưu và khôi phục (khi lưu trên trình duyệt) ---------- */
+function fmtDate(isoStr) {
+  const d = new Date(isoStr);
+  return isNaN(d) ? '' : d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+}
+function renderBanner() {
+  if (state.mode !== 'local') return;
+  let last = '';
+  try { last = fmtDate(localStorage.getItem(LS_BACKUP) || ''); } catch (e) { /* không sao */ }
+  const n = state.sessions.size;
+  let t = state.outside
+    ? 'Dữ liệu nằm trong trình duyệt của máy này, không tự đồng bộ sang máy khác.'
+    : 'Lần mở này không kết nối được kho dữ liệu của Claude (có thể do chưa đăng nhập). Những gì bạn đánh dấu lúc này chỉ nằm trên trình duyệt này.';
+  if (n) t += last ? ' Sao lưu gần nhất: ' + last + '.' : ' Chưa sao lưu lần nào.';
+  $('bannerText').textContent = t;
+  $('banner').setAttribute('data-tone', state.outside ? 'info' : 'warn');
+  $('btnBackup').hidden = !(n && (state.outside || downloads));
+  $('banner').hidden = false;
+}
+// Ngoài Claude, trên điện thoại: mở bảng chia sẻ để lưu vào máy hoặc gửi đi. Trả về 'shared', 'cancelled' hoặc ''.
+async function shareFile(blob, filename, type) {
+  if (!state.outside || !window.matchMedia('(pointer: coarse)').matches || !navigator.canShare) return '';
+  try {
+    const file = new File([blob], filename, { type: type });
+    if (!navigator.canShare({ files: [file] })) return '';
+    await navigator.share({ files: [file] });
+    return 'shared';
+  } catch (e) { return e && e.name === 'AbortError' ? 'cancelled' : ''; }
+}
+function anchorDownload(blob, filename) {
+  const url = URL.createObjectURL(blob), a = el('a', { href: url, download: filename });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+async function doBackup() {
+  const text = JSON.stringify({ app: 'so-buoi-hoc', v: 1, savedAt: new Date().toISOString(), sessions: Array.from(state.sessions.values()), config: state.config }, null, 1);
+  const name = 'so-buoi-hoc-sao-luu-' + todayISO() + '.json';
+  let ok = false;
+  if (state.outside) {
+    const blob = new Blob([text], { type: 'application/json' }), shared = await shareFile(blob, name, 'application/json');
+    if (shared === 'cancelled') return;
+    if (!shared) anchorDownload(blob, name);
+    ok = true;
+  } else if (downloads) {
+    try { await downloads.save({ filename: name, data: text }); ok = true; }
+    catch (e) { if (!(e && e.code === 'declined')) toast('Không tải được tệp sao lưu ở đây.'); }
+  }
+  if (!ok) return;
+  try { localStorage.setItem(LS_BACKUP, new Date().toISOString()); } catch (e) { /* không sao */ }
+  renderBanner();
+  toast('Đã xuất tệp sao lưu. Hãy giữ tệp ở nơi an toàn.');
+}
+let restoreData = null;
+async function onRestoreFile() {
+  const input = $('restoreFile'), f = input.files && input.files[0];
+  if (!f) return;
+  let raw = null;
+  try { raw = JSON.parse(await f.text()); } catch (e) { raw = null; }
+  input.value = '';
+  if (!raw || raw.app !== 'so-buoi-hoc' || !Array.isArray(raw.sessions)) { toast('Tệp này không phải tệp sao lưu của Sổ buổi học.'); return; }
+  const map = new Map();
+  raw.sessions.forEach(v => { const s = normSession(v && v.id, v); if (s) map.set(s.id, s); });
+  restoreData = { sessions: map, config: normConfig(raw.config) };
+  const names = new Set();
+  map.forEach(s => names.add(keyName(s.name)));
+  const day = fmtDate(raw.savedAt || '');
+  $('restoreInfo').textContent = 'Tệp sao lưu' + (day ? ' ngày ' + day : '') + ' có ' + map.size + ' buổi của ' + names.size + ' học viên.'
+    + (state.sessions.size ? ' Dữ liệu đang có trên máy này (' + state.sessions.size + ' buổi) sẽ được thay bằng dữ liệu trong tệp.' : '');
+  showDlg($('restoreDlg'));
+}
+function applyRestore() {
+  if (!restoreData || state.mode !== 'local') return;
+  state.sessions = restoreData.sessions; state.config = restoreData.config; restoreData = null;
+  saveLocal();
+  closeDlg($('restoreDlg'));
+  render();
+  toast('Đã khôi phục dữ liệu từ tệp.');
+}
+
 /* ---------- Gắn sự kiện ---------- */
 function wire() {
   document.querySelectorAll('dialog').forEach(d => {
@@ -1214,6 +1332,11 @@ function wire() {
     refreshExport();
   }));
 
+  $('btnBackup').addEventListener('click', doBackup);
+  $('btnRestore').addEventListener('click', () => $('restoreFile').click());
+  $('restoreFile').addEventListener('change', onRestoreFile);
+  $('restoreGo').addEventListener('click', applyRestore);
+
   $('payForm').addEventListener('submit', submitPay);
   $('payQrFile').addEventListener('change', onQrFile);
   $('payQrClear').addEventListener('click', () => {
@@ -1231,22 +1354,20 @@ function homeAnchor() {
 }
 function startLocal(outside) {
   state.mode = 'local'; state.outside = outside; state.slow = false;
+  try { localStorage.setItem(LS_KEY + ':thu', '1'); localStorage.removeItem(LS_KEY + ':thu'); } catch (e) { state.localBroken = true; }
   loadLocal();
-  const b = $('banner');
-  b.textContent = outside
-    ? 'Trang đang mở ngoài Claude nên dữ liệu chỉ nằm trên trình duyệt này, không đồng bộ sang máy khác.'
-    : 'Lần mở này không kết nối được kho dữ liệu của Claude (có thể do chưa đăng nhập). Những gì bạn đánh dấu lúc này chỉ nằm trên trình duyệt này.';
-  b.hidden = false;
   syncExportButtons();
   render();
 }
 function whenClaude() {
   return new Promise(res => {
-    let n = 0;
+    // Trong Claude trang luôn nằm trong khung; mở thẳng trên web thì không cần chờ
+    let n = 0, framed = true;
+    try { framed = window.top !== window.self; } catch (e) { framed = true; }
     (function tick() {
       const c = window.claude;
       if (c && typeof c.use === 'function') return res(c);
-      if (++n > 15) return res(null);
+      if (!framed || ++n > 15) return res(null);
       setTimeout(tick, 100);
     })();
   });
@@ -1267,7 +1388,7 @@ async function init() {
 
   const c = await whenClaude();
   if (!c) { startLocal(true); return; }
-  c.use('downloads').then(d => { downloads = d || null; syncExportButtons(); }, () => {});
+  c.use('downloads').then(d => { downloads = d || null; syncExportButtons(); renderBanner(); }, () => {});
   const slowTimer = setTimeout(() => { if (state.mode === 'connecting') { state.slow = true; updateStatus(); } }, 10000);
   let d = null;
   try { d = await c.use('db'); } catch (e) { d = null; }
