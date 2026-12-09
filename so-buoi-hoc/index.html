@@ -64,7 +64,7 @@ h1{font-family:var(--font-display);font-weight:700;font-size:30px;line-height:1.
 .btn.quiet{border-color:var(--line);font-weight:700}
 .btn.small{padding:7px 11px;font-size:13px}
 .btn:disabled{opacity:.45;cursor:default}
-:is(.btn,.day,.chip,.nav-btn,.x,input,select,textarea):focus-visible{outline:3px solid color-mix(in srgb,var(--pen) 60%,transparent);outline-offset:2px}
+:is(.btn,.day,.chip,.nav-btn,.x,.mlink,input,select,textarea):focus-visible{outline:3px solid color-mix(in srgb,var(--pen) 60%,transparent);outline-offset:2px}
 
 .banner{border:1.5px solid var(--wait);background:color-mix(in srgb,var(--wait) 12%,var(--sheet));border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .banner[data-tone="info"]{border-color:var(--line);background:var(--sheet)}
@@ -102,19 +102,38 @@ h1{font-family:var(--font-display);font-weight:700;font-size:30px;line-height:1.
 .tag.dim{opacity:.32}
 .hint{margin:8px 6px 2px;font-size:13px;color:var(--ink-soft)}
 
+.summary h2{font-family:var(--font-display);font-size:22px;margin:0 0 10px}
+.sum-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.sum-cards.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.sum-card{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.sum-card h3,.year h3{font-size:13px;font-weight:800;color:var(--ink-soft);margin:0;text-transform:uppercase;letter-spacing:.06em}
+.sum-big{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px}
+.sum-money{font-size:30px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.sum-count{font-size:16px;font-weight:700;color:var(--ink-soft)}
+.sum-list{margin:0;padding:0;list-style:none;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.sum-list li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sum-list li:last-child{border-bottom:0;padding-bottom:0}
+.sum-list .nm{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-weight:700;overflow-wrap:anywhere}
+.sum-list .ct{color:var(--ink-soft);white-space:nowrap}
+.sum-list .mn{font-weight:800;white-space:nowrap;min-width:92px;text-align:right}
+.sum-empty{margin:0;color:var(--ink-soft);font-size:14px}
+.year{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);overflow:hidden}
+.year h3{padding:14px 16px 8px}
+.year table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.year td{padding:8px 16px;text-align:right;border-top:1px solid var(--line);font-weight:600;white-space:nowrap}
+.year td:first-child{text-align:left}
+.year tfoot td{font-weight:800}
+.mlink{font:inherit;font-weight:800;background:none;border:0;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
 .students h2{font-family:var(--font-display);font-size:22px;margin:0}
 .students .sub{color:var(--ink-soft);font-size:14px;margin:2px 0 10px;max-width:65ch}
 .rows{border:1px solid var(--line);border-radius:14px;background:var(--sheet);overflow:hidden}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:12px 14px;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .r-name{flex:1 1 150px;min-width:0;display:flex;align-items:center;gap:8px;font-weight:800;overflow-wrap:anywhere}
-.r-count,.r-money{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
-.r-count{color:var(--ink-soft);min-width:60px}
-.r-money{font-weight:800;min-width:104px}
 .r-price{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--ink-soft)}
 .row .r-price input{width:112px}
 .r-act{display:flex;gap:8px}
-.total{margin:10px 4px 0;font-weight:800;font-variant-numeric:tabular-nums}
 .empty{border:1.5px dashed var(--line);border-radius:14px;padding:18px;margin:0;color:var(--ink-soft)}
 
 input[type=text],input[type=number],input[type=date],select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--paper);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0;width:100%}
@@ -199,6 +218,12 @@ dialog::backdrop{background:rgba(18,13,9,.5)}
     </div>
     <div id="months" class="months"></div>
     <p class="hint">Ấn vào một ngày rồi chọn tên để đánh dấu buổi học. Mỗi ngày tối đa 2 buổi: ấn lại ngày đó để thêm buổi 2, sửa học phí hoặc xóa.</p>
+  </section>
+
+  <section class="summary" aria-labelledby="sumTitle">
+    <h2 id="sumTitle">Tổng kết tháng</h2>
+    <div id="sumCards" class="sum-cards"></div>
+    <div id="sumYear"></div>
   </section>
 
   <section class="students" aria-labelledby="stTitle">
@@ -592,7 +617,7 @@ function render() {
     raf = 0;
     ensureYears();
     if (state.filter && !students().some(s => keyName(s.name) === state.filter)) state.filter = null;
-    renderFilter(); renderMonths(); renderStudents(); renderBanner(); updateStatus();
+    renderFilter(); renderMonths(); renderSummary(); renderStudents(); renderBanner(); updateStatus();
     if ($('exDlg').open) queueExport(0);
   });
 }
@@ -647,37 +672,85 @@ function renderMonths() {
   });
   $('rangeTitle').textContent = rangeLabel();
 }
+function monthStats(y, m) {
+  const pre = y + '-' + pad(m + 1) + '-', per = new Map();
+  let n = 0, money = 0;
+  state.sessions.forEach(s => {
+    if (s.date.slice(0, 8) !== pre) return;
+    n++; money += s.price;
+    const k = keyName(s.name), r = per.get(k) || { name: s.name, n: 0, money: 0 };
+    r.n++; r.money += s.price; per.set(k, r);
+  });
+  return { n: n, money: money, per: Array.from(per.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi')) };
+}
+function renderSummary() {
+  const box = $('sumCards'), colors = new Map();
+  students().forEach(s => colors.set(keyName(s.name), s.color));
+  box.textContent = '';
+  box.className = 'sum-cards' + (state.shown === 2 ? ' two' : '');
+  visibleMonths().forEach(mm => {
+    const st = monthStats(mm.y, mm.m);
+    const card = el('div', { class: 'sum-card' },
+      el('h3', { text: 'Tháng ' + (mm.m + 1) + ', ' + mm.y }),
+      el('div', { class: 'sum-big' },
+        el('span', { class: 'sum-money', text: fmtMoney(st.money) + 'đ' }),
+        el('span', { class: 'sum-count', text: st.n + ' buổi' })));
+    if (st.per.length) {
+      const ul = el('ul', { class: 'sum-list' });
+      st.per.forEach(r => ul.append(el('li', null,
+        el('span', { class: 'nm' }, el('span', { class: 'dot', style: '--c:' + (colors.get(keyName(r.name)) || PALETTE[0]) }), el('span', { text: r.name })),
+        el('span', { class: 'ct', text: r.n + ' buổi' }),
+        el('span', { class: 'mn', text: fmtMoney(r.money) + 'đ' }))));
+      card.append(ul);
+    } else card.append(el('p', { class: 'sum-empty', text: 'Chưa có buổi nào trong tháng này.' }));
+    box.append(card);
+  });
+
+  // Bảng cả năm: chỉ liệt kê những tháng có buổi học, ấn tên tháng để mở tháng đó trên lịch
+  const yb = $('sumYear'), v = visibleMonths(), year = v[v.length - 1].y;
+  yb.textContent = '';
+  const tbody = el('tbody');
+  let tn = 0, tm = 0, count = 0;
+  for (let m = 0; m < 12; m++) {
+    const st = monthStats(year, m);
+    if (!st.n) continue;
+    count++; tn += st.n; tm += st.money;
+    tbody.append(el('tr', null,
+      el('td', null, el('button', {
+        type: 'button', class: 'mlink', text: 'Tháng ' + (m + 1),
+        onclick: () => { state.anchor = addMonths({ y: year, m: m }, -(state.shown - 1)); render(); }
+      })),
+      el('td', { text: st.n + ' buổi' }),
+      el('td', { text: fmtMoney(st.money) + 'đ' })));
+  }
+  if (!count) return;
+  yb.append(el('div', { class: 'year' },
+    el('h3', { text: 'Cả năm ' + year }),
+    el('table', null, tbody, el('tfoot', null, el('tr', null,
+      el('td', { text: 'Cộng' }), el('td', { text: tn + ' buổi' }), el('td', { text: fmtMoney(tm) + 'đ' }))))));
+}
 function renderStudents() {
   const box = $('studentList');
   const active = document.activeElement;
   if (active && active.tagName === 'INPUT' && box.contains(active)) { state.studentsDirty = true; return; }
   state.studentsDirty = false;
   box.textContent = '';
-  const v = visibleMonths(), a = v[0], b = v[v.length - 1];
-  const from = iso(a.y, a.m, 1), to = iso(b.y, b.m, daysIn(b.y, b.m));
-  const period = rangeLabel().replace(/^Tháng/, 'tháng');
   const list = students();
   if (!list.length) {
     $('stSub').textContent = '';
     box.append(el('p', { class: 'empty', text: 'Chưa có buổi học nào. Ấn vào một ngày trên lịch, nhập tên học viên là xong.' }));
     return;
   }
-  $('stSub').textContent = 'Số buổi và học phí của ' + period + '. Đổi học phí mỗi buổi ở đây chỉ áp dụng cho các buổi đánh dấu sau đó.';
+  $('stSub').textContent = 'Học phí mỗi buổi ở đây dùng cho các buổi đánh dấu sau này. Bấm Xuất ảnh để tạo ảnh báo học phí cho từng người.';
   const everHas = new Set();
   state.sessions.forEach(s => everHas.add(keyName(s.name)));
   const rows = el('div', { class: 'rows' });
-  let totalN = 0, totalMoney = 0;
   list.forEach((st, i) => {
     const k = keyName(st.name);
-    let n = 0, money = 0;
-    state.sessions.forEach(s => { if (keyName(s.name) === k && s.date >= from && s.date <= to) { n++; money += s.price; } });
-    totalN += n; totalMoney += money;
     const price = el('input', { type: 'number', id: 'st-price-' + i, min: '0', step: '1000', inputMode: 'numeric', value: String(st.price), 'aria-label': 'Học phí mỗi buổi của ' + st.name });
     price.addEventListener('change', () => setStudentPrice(st.name, price.value));
     rows.append(el('div', { class: 'row' },
       el('div', { class: 'r-name' }, el('span', { class: 'dot', style: '--c:' + st.color }), el('span', { text: st.name })),
-      el('div', { class: 'r-count', text: n + ' buổi' }),
-      el('div', { class: 'r-money', text: fmtMoney(money) + 'đ' }),
       el('label', { class: 'r-price' }, price, el('span', { text: 'đ/buổi' })),
       el('div', { class: 'r-act' },
         el('button', { type: 'button', class: 'btn small', text: 'Xuất ảnh', onclick: () => openExport(st.name) }),
@@ -685,7 +758,6 @@ function renderStudents() {
     ));
   });
   box.append(rows);
-  box.append(el('p', { class: 'total', text: 'Tổng ' + period + ': ' + totalN + ' buổi, ' + fmtMoney(totalMoney) + 'đ' }));
 }
 function setStudentPrice(name, raw) {
   const v = parsePrice(raw);
