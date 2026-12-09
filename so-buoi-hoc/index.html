@@ -116,7 +116,11 @@ h1{font-family:var(--font-display);font-weight:700;font-size:30px;line-height:1.
 .sum-list .nm{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-weight:700;overflow-wrap:anywhere}
 .sum-list .ct{color:var(--ink-soft);white-space:nowrap}
 .sum-list .mn{font-weight:800;white-space:nowrap;min-width:92px;text-align:right}
+.sum-list li.wrap{flex-wrap:wrap;gap:6px 12px}
 .sum-empty{margin:0;color:var(--ink-soft);font-size:14px}
+.range{margin-bottom:12px}
+.range-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:440px}
+.range-out{display:flex;flex-direction:column;gap:10px}
 .year{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);overflow:hidden}
 .year h3{padding:14px 16px 8px}
 .year table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -182,6 +186,9 @@ dialog::backdrop{background:rgba(18,13,9,.5)}
   .month{padding:6px 2px 8px}
   .ex-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .ex-fields .field:first-child{grid-column:1 / -1}
+  .sum-list li.wrap .nm{flex-basis:100%}
+  .sum-list li.wrap .mn{min-width:0;text-align:left}
+  .sum-list li.wrap .btn{margin-left:auto}
 }
 @media (prefers-reduced-motion:no-preference){
   .day,.btn,.chip{transition:background-color .12s ease,border-color .12s ease}
@@ -221,7 +228,14 @@ dialog::backdrop{background:rgba(18,13,9,.5)}
   </section>
 
   <section class="summary" aria-labelledby="sumTitle">
-    <h2 id="sumTitle">Tổng kết tháng</h2>
+    <h2 id="sumTitle">Tổng kết</h2>
+    <div class="sum-card range">
+      <div class="range-fields">
+        <label class="field">Từ ngày <input id="rgFrom" type="date"></label>
+        <label class="field">Đến ngày <input id="rgTo" type="date"></label>
+      </div>
+      <div id="rgOut" class="range-out"></div>
+    </div>
     <div id="sumCards" class="sum-cards"></div>
     <div id="sumYear"></div>
   </section>
@@ -617,7 +631,7 @@ function render() {
     raf = 0;
     ensureYears();
     if (state.filter && !students().some(s => keyName(s.name) === state.filter)) state.filter = null;
-    renderFilter(); renderMonths(); renderSummary(); renderStudents(); renderBanner(); updateStatus();
+    renderFilter(); renderMonths(); renderRange(); renderSummary(); renderStudents(); renderBanner(); updateStatus();
     if ($('exDlg').open) queueExport(0);
   });
 }
@@ -672,16 +686,52 @@ function renderMonths() {
   });
   $('rangeTitle').textContent = rangeLabel();
 }
-function monthStats(y, m) {
-  const pre = y + '-' + pad(m + 1) + '-', per = new Map();
+function statsBetween(from, to) {
+  const per = new Map();
   let n = 0, money = 0;
   state.sessions.forEach(s => {
-    if (s.date.slice(0, 8) !== pre) return;
+    if (s.date < from || s.date > to) return;
     n++; money += s.price;
     const k = keyName(s.name), r = per.get(k) || { name: s.name, n: 0, money: 0 };
     r.n++; r.money += s.price; per.set(k, r);
   });
   return { n: n, money: money, per: Array.from(per.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi')) };
+}
+function monthStats(y, m) { return statsBetween(iso(y, m, 1), iso(y, m, daysIn(y, m))); }
+function statBig(st) {
+  return el('div', { class: 'sum-big' },
+    el('span', { class: 'sum-money', text: fmtMoney(st.money) + 'đ' }),
+    el('span', { class: 'sum-count', text: st.n + ' buổi' }));
+}
+function statList(st, colors, onExport) {
+  const ul = el('ul', { class: 'sum-list' });
+  st.per.forEach(r => ul.append(el('li', { class: onExport ? 'wrap' : null },
+    el('span', { class: 'nm' }, el('span', { class: 'dot', style: '--c:' + (colors.get(keyName(r.name)) || PALETTE[0]) }), el('span', { text: r.name })),
+    el('span', { class: 'ct', text: r.n + ' buổi' }),
+    el('span', { class: 'mn', text: fmtMoney(r.money) + 'đ' }),
+    onExport ? el('button', { type: 'button', class: 'btn small', text: 'Xuất ảnh', onclick: () => onExport(r.name) }) : null)));
+  return ul;
+}
+// Tổng từ ngày này đến ngày kia
+function renderRange() {
+  const out = $('rgOut'), from = $('rgFrom').value, to = $('rgTo').value;
+  out.textContent = '';
+  const msg = t => { out.append(el('p', { class: 'sum-empty', text: t })); };
+  if (!from || !to) return msg('Chọn ngày bắt đầu và ngày kết thúc để xem tổng.');
+  if (from > to) return msg('Ngày bắt đầu đang sau ngày kết thúc.');
+  const y1 = Number(from.slice(0, 4)), y2 = Number(to.slice(0, 4));
+  if (y2 - y1 > 4) return msg('Khoảng thời gian quá dài. Hãy chọn trong vòng 5 năm.');
+  if (state.mode === 'connecting') return msg('Đang tải dữ liệu…');
+  if (state.mode === 'remote') {
+    let waiting = false;
+    for (let y = y1; y <= y2; y++) { subYear(y); if (!yearSubs.get(String(y)).loaded) waiting = true; }
+    if (waiting) return msg('Đang tải dữ liệu của khoảng thời gian này…');
+  }
+  const st = statsBetween(from, to), colors = new Map();
+  students().forEach(s => colors.set(keyName(s.name), s.color));
+  out.append(statBig(st));
+  if (st.per.length) out.append(statList(st, colors, name => openExport(name, from, to)));
+  else msg('Không có buổi nào từ ' + dm(from) + ' đến ' + dm(to) + '.');
 }
 function renderSummary() {
   const box = $('sumCards'), colors = new Map();
@@ -690,19 +740,9 @@ function renderSummary() {
   box.className = 'sum-cards' + (state.shown === 2 ? ' two' : '');
   visibleMonths().forEach(mm => {
     const st = monthStats(mm.y, mm.m);
-    const card = el('div', { class: 'sum-card' },
-      el('h3', { text: 'Tháng ' + (mm.m + 1) + ', ' + mm.y }),
-      el('div', { class: 'sum-big' },
-        el('span', { class: 'sum-money', text: fmtMoney(st.money) + 'đ' }),
-        el('span', { class: 'sum-count', text: st.n + ' buổi' })));
-    if (st.per.length) {
-      const ul = el('ul', { class: 'sum-list' });
-      st.per.forEach(r => ul.append(el('li', null,
-        el('span', { class: 'nm' }, el('span', { class: 'dot', style: '--c:' + (colors.get(keyName(r.name)) || PALETTE[0]) }), el('span', { text: r.name })),
-        el('span', { class: 'ct', text: r.n + ' buổi' }),
-        el('span', { class: 'mn', text: fmtMoney(r.money) + 'đ' }))));
-      card.append(ul);
-    } else card.append(el('p', { class: 'sum-empty', text: 'Chưa có buổi nào trong tháng này.' }));
+    const card = el('div', { class: 'sum-card' }, el('h3', { text: 'Tháng ' + (mm.m + 1) + ', ' + mm.y }), statBig(st));
+    if (st.per.length) card.append(statList(st, colors, null));
+    else card.append(el('p', { class: 'sum-empty', text: 'Chưa có buổi nào trong tháng này.' }));
     box.append(card);
   });
 
@@ -1087,14 +1127,17 @@ async function payForExport() {
   return { label: c.payLabel, number: c.payNumber, name: c.payName, qrText: c.qrText, qrImg: img };
 }
 function setRange(from, to) { $('exFrom').value = from; $('exTo').value = to; }
-function openExport(name) {
+function openExport(name, from, to) {
   const sel = $('exStudent');
   sel.textContent = '';
   students().forEach(st => sel.append(el('option', { value: st.name, text: st.name })));
   sel.value = name;
   ex.name = name;
-  const v = visibleMonths(), last = v[v.length - 1], first = addMonths(last, -1);
-  setRange(iso(first.y, first.m, 1), iso(last.y, last.m, daysIn(last.y, last.m)));
+  if (from && to) setRange(from, to);
+  else {
+    const v = visibleMonths(), last = v[v.length - 1], first = addMonths(last, -1);
+    setRange(iso(first.y, first.m, 1), iso(last.y, last.m, daysIn(last.y, last.m)));
+  }
   const rec = findRec(name);
   $('exNote').value = rec ? rec.note : '';
   $('exMsg').textContent = '';
@@ -1404,6 +1447,8 @@ function wire() {
     refreshExport();
   }));
 
+  $('rgFrom').addEventListener('change', renderRange);
+  $('rgTo').addEventListener('change', renderRange);
   $('btnBackup').addEventListener('click', doBackup);
   $('btnRestore').addEventListener('click', () => $('restoreFile').click());
   $('restoreFile').addEventListener('change', onRestoreFile);
@@ -1455,6 +1500,9 @@ async function init() {
     render();
   };
   if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
+  const now = new Date();
+  $('rgFrom').value = iso(now.getFullYear(), now.getMonth(), 1);
+  $('rgTo').value = iso(now.getFullYear(), now.getMonth(), daysIn(now.getFullYear(), now.getMonth()));
   wire();
   render();
 
