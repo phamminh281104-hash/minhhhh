@@ -8644,10 +8644,9 @@
               const span = xEnd() - xStart();
               const pace = (span / cfg.tripSec) * (sloganLeft > 0 ? 1.9 : 1);
               const weatherMul = (1 - 0.22 * rainAmt) * (1 + 0.2 * weather.dir * windAmt);
-              // Xét các đoàn từ đầu đường trở xuống; bộ đội được vượt lên các đoàn đi chậm, đoàn bị vượt dừng lại nhường đường
-              let aheadTail = Infinity;
-              let aheadIsFast = false;
-              let aheadFast = Infinity;
+              // Xét các đoàn từ đầu đường trở xuống; đoàn đi nhanh hơn được vượt đoàn đi chậm hơn phía trước
+              // (bộ đội vượt mọi đoàn, dân công vượt đoàn lớn) bằng mép đường phía sau, đoàn bị vượt vẫn đi tiếp
+              const ahead = [];
               const headOf = (o) => o.x - Math.min(...o.members.map((m) => m.off));
               const tailOf = (o) => o.x - Math.max(...o.members.map((m) => m.off));
               const order = groups.map((o, i) => [o, i, o.members.length ? headOf(o) : -1e9])
@@ -8691,20 +8690,25 @@
                   } else g.v = 0;
                   const minOff = Math.min(...g.members.map((m) => m.off));
                   const maxOff = Math.max(...g.members.map((m) => m.off));
-                  // Các đoàn đi giãn cách, rải mỏng để tránh máy bay; bộ đội chỉ giữ khoảng cách với bộ đội phía trước.
-                  // Đoàn chậm ngay sau bộ đội vừa vượt chỉ cần cách ít hơn (bộ đội đi nhanh, tự giãn ra)
-                  const fast = isCamo(g);
-                  const lim = fast ? aheadFast - 75 : aheadTail - (aheadIsFast ? 30 : 75);
+                  // Các đoàn đi giãn cách, rải mỏng để tránh máy bay: giữ 75 với đoàn cùng loại phía trước. Đoàn nhanh hơn
+                  // vừa vượt lên thì cứ đi tiếp (đoàn đó tự giãn ra); chỉ khi đoàn đó dừng (lấp hố, qua hố) mà mình còn
+                  // cách từ 30 trở lên thì mới dừng lại sau nó. Không giữ khoảng cách với đoàn chậm hơn: vượt luôn
+                  const sp = g.u.speed;
+                  const prevHead = prevX - minOff;
+                  let lim = Infinity;
+                  ahead.forEach((a) => {
+                    if (a.sp === sp) lim = Math.min(lim, a.tail - 75);
+                    else if (a.sp > sp && a.tail - 30 >= prevHead - 0.5) lim = Math.min(lim, a.tail - 30);
+                  });
                   if (g.x - minOff > lim) {
                     const target = lim + minOff;
                     // Đoàn vừa xuất phát thì xếp hàng chờ phía sau như cũ; đoàn đang đi thì chỉ dừng lại, không bị lùi
                     g.x = prevX - minOff <= xStart() + 0.5 ? target : Math.max(Math.min(prevX, g.x), target);
                     g.v = Math.min(g.v || 0, Math.max(0, (g.x - prevX) / Math.max(dt, 1e-3)));
                   }
-                  if (fast) aheadFast = Math.min(aheadFast, g.x - maxOff);
-                  if (g.x - maxOff < aheadTail) { aheadTail = g.x - maxOff; aheadIsFast = fast; }
+                  ahead.push({ tail: g.x - maxOff, sp });
                   // Đang vượt thì đi lấn sang mép đường phía sau
-                  const passing = fast && groups.some((o) => o !== g && o.state === 'go' && !isCamo(o) && o.members.length && headOf(o) + 16 > g.x - maxOff && tailOf(o) - 16 < g.x - minOff);
+                  const passing = groups.some((o) => o !== g && o.state === 'go' && o.u.speed < sp && o.members.length && headOf(o) + 16 > g.x - maxOff && tailOf(o) - 16 < g.x - minOff);
                   const lane = passing ? -7 : 0;
                   g.lane = (g.lane || 0) + Math.max(-dt * 28, Math.min(dt * 28, lane - (g.lane || 0)));
                   if (g.x - minOff >= xEnd()) {
